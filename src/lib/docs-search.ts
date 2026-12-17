@@ -48,8 +48,12 @@ const require = createRequire(import.meta.url);
 
 function loadShippedBundle(): DocsBundle {
   // The build copies src/data/ to dist/data/, so this resolves the same way
-  // from the TypeScript source (tests) and from the compiled output.
-  return require('../data/coolify-docs.json') as DocsBundle;
+  // from the TypeScript source (tests), compiled output, and bundled dist/index.cjs.
+  try {
+    return require('../data/coolify-docs.json') as DocsBundle;
+  } catch {
+    return require('./data/coolify-docs.json') as DocsBundle;
+  }
 }
 
 const REBUILD_HINT = 'rebuild it with `npm run docs:index`';

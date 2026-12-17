@@ -1241,9 +1241,37 @@ export class CoolifyClient {
     return server;
   }
 
-  async deleteServer(uuid: string): Promise<MessageResponse> {
-    return this.request<MessageResponse>(`/servers/${pathSegment(uuid)}`, {
+  async deleteServer(
+    uuid: string,
+    options?: { force?: boolean; delete_from_provider?: boolean },
+  ): Promise<MessageResponse> {
+    const query = this.buildQueryString({
+      force: options?.force,
+      delete_from_provider: options?.delete_from_provider,
+    });
+    return this.request<MessageResponse>(`/servers/${pathSegment(uuid)}${query}`, {
       method: 'DELETE',
+    });
+  }
+
+  async updateServerProxy(uuid: string, data: Record<string, unknown>): Promise<unknown> {
+    return this.request<unknown>(`/servers/${pathSegment(uuid)}/proxy`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateServerDockerCleanup(uuid: string, data: Record<string, unknown>): Promise<unknown> {
+    return this.request<unknown>(`/servers/${pathSegment(uuid)}/docker-cleanup`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateServerImageScanning(uuid: string, data: Record<string, unknown>): Promise<unknown> {
+    return this.request<unknown>(`/servers/${pathSegment(uuid)}/image-scanning`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
     });
   }
 

@@ -91,7 +91,13 @@ const DB_CREDENTIAL_FIELDS = [
 ] as const;
 
 const _require = createRequire(import.meta.url);
-export const VERSION: string = _require('../../package.json').version;
+export const VERSION: string = (() => {
+  try {
+    return (_require('../../package.json') as { version: string }).version;
+  } catch {
+    return '3.10.2-ll.1';
+  }
+})();
 
 /** Wrap handler with error handling */
 /**
@@ -615,11 +621,15 @@ export const TOOL_ANNOTATIONS = {
   restart_project_apps: DESTRUCTIVE,
   // `disable_api` cuts off API access entirely.
   system: DESTRUCTIVE,
+  delete_server: DESTRUCTIVE,
 
   // --- Writes that are neither read-only nor destructive -------------------
   // Provisions servers and spends real money, but every action is additive:
   // it creates, it never replaces or removes.
   hetzner: { destructiveHint: false },
+  create_server: { destructiveHint: false },
+  update_server: { destructiveHint: false, idempotentHint: true },
+  server_config: { destructiveHint: false, idempotentHint: true },
   // Re-running a validation converges on the same state.
   validate_server: { destructiveHint: false, idempotentHint: true },
 } satisfies Record<string, ToolAnnotations>;
@@ -653,8 +663,10 @@ const TOOL_TITLES: Record<ToolName, string> = {
   bulk_env_update: 'Bulk update env var',
   cloud_tokens: 'Cloud provider tokens',
   control: 'Start, stop or restart',
+  create_server: 'Create server',
   database: 'Manage database',
   database_backups: 'Database backups',
+  delete_server: 'Delete server',
   deploy: 'Deploy',
   deployment: 'Manage deployment',
   diagnose_app: 'Diagnose application',
@@ -686,6 +698,7 @@ const TOOL_TITLES: Record<ToolName, string> = {
   restart_project_apps: 'Restart project apps',
   scheduled_tasks: 'Scheduled tasks',
   search_docs: 'Search Coolify docs',
+  server_config: 'Configure server settings',
   server_domains: 'Server domains',
   server_resources: 'Server resources',
   service: 'Manage service',
@@ -694,6 +707,7 @@ const TOOL_TITLES: Record<ToolName, string> = {
   system: 'System and API access',
   tags: 'Manage tags',
   teams: 'Teams',
+  update_server: 'Update server',
   validate_server: 'Validate server',
 };
 
@@ -1826,6 +1840,108 @@ export class CoolifyMcpServer extends McpServer {
       'Validate server connection',
       { uuid: UUID },
       async ({ uuid }) => wrap(() => this.client.validateServer(uuid)),
+    );
+
+    this.defineTool(
+      'create_server',
+      'Register/create a new server in Coolify (POST /servers). Requires an existing private_key_uuid (from private_keys list).',
+      {
+        name: z.string().min(1).describe('Server name'),
+        ip: z.string().min(1).describe('Server IP address or hostname'),
+        private_key_uuid: UUID.describe('UUID of the SSH private key in Coolify'),
+        user: z.string().optional().describe('SSH user (default: root)'),
+        port: z.number().int().min(1).max(65535).optional().describe('SSH port (default: 22)'),
+        description: z.string().optional().describe('Server description'),
+        is_build_server: z.boolean().optional().describe('Legacy build server flag'),
+        server_role: z
+          .enum(['deployment', 'build', 'both'])
+          .optional()
+          .describe('Server role: deployment, build, or both'),
+        proxy_type: z
+          .enum(['traefik', 'caddy', 'none'])
+          .optional()
+          .describe('Proxy type: traefik, caddy, or none'),
+        ssh_host_key: z.string().optional().describe('Expected SSH host public key line'),
+        instant_validate: z
+          .boolean()
+          .optional()
+          .describe('Validate server connection immediately after creation'),
+      },
+      async (params) => wrap(() => this.client.createServer(params)),
+    );
+
+    this.defineTool(
+      'update_server',
+      'Update server settings in Coolify (PATCH /servers/{uuid}).',
+      {
+        uuid: UUID,
+        name: z.string().optional().describe('Server name'),
+        description: z.string().optional().describe('Server description'),
+        ip: z.string().optional().describe('Server IP address or hostname'),
+        port: z.number().int().min(1).max(65535).optional().describe('SSH port'),
+        user: z.string().optional().describe('SSH user'),
+        private_key_uuid: UUID.optional().describe('UUID of the SSH private key in Coolify'),
+        is_build_server: z.boolean().optional().describe('Legacy build server flag'),
+        server_role: z
+          .enum(['deployment', 'build', 'both'])
+          .optional()
+          .describe('Server role: deployment, build, or both'),
+        proxy_type: z
+          .enum(['traefik', 'caddy', 'none'])
+          .optional()
+          .describe('Proxy type: traefik, caddy, or none'),
+        ssh_host_key: z.string().optional().describe('Expected SSH host public key line'),
+        instant_validate: z.boolean().optional().describe('Validate server after update'),
+      },
+      async ({ uuid, ...data }) => wrap(() => this.client.updateServer(uuid, data)),
+    );
+
+    this.defineTool(
+      'server_config',
+      'Configure advanced server settings: proxy (PATCH /servers/{uuid}/proxy), docker-cleanup (PATCH /servers/{uuid}/docker-cleanup), or image-scanning (PATCH /servers/{uuid}/image-scanning).',
+      {
+        action: z.enum(['update_proxy', 'update_docker_cleanup', 'update_image_scanning']),
+        uuid: UUID,
+        settings: z
+          .record(z.string(), z.unknown())
+          .describe('JSON object of settings accepted by the Coolify endpoint'),
+      },
+      async ({ action, uuid, settings }) => {
+        switch (action) {
+          case 'update_proxy':
+            return wrap(() => this.client.updateServerProxy(uuid, settings));
+          case 'update_docker_cleanup':
+            return wrap(() => this.client.updateServerDockerCleanup(uuid, settings));
+          case 'update_image_scanning':
+            return wrap(() => this.client.updateServerImageScanning(uuid, settings));
+        }
+      },
+    );
+
+    this.defineTool(
+      'delete_server',
+      'Delete a server from Coolify (DELETE /servers/{uuid}).',
+      {
+        uuid: UUID,
+        force: z
+          .boolean()
+          .optional()
+          .describe('Also delete resources whose main destination is on this server'),
+        delete_from_provider: z
+          .boolean()
+          .optional()
+          .describe('Attempt to delete server from cloud provider'),
+      },
+      async ({ uuid, force, delete_from_provider }, extra) =>
+        this.guardDestructive(
+          extra.mcpReq.signal,
+          'Delete a Coolify server.',
+          async () => {
+            const server = await this.client.getServer(uuid);
+            return `Delete Coolify server "${server.name ?? uuid}" (${server.ip ?? 'unknown IP'})?${force ? ' FORCE is enabled: resources hosted on this server will also be deleted.' : ''}`;
+          },
+          () => this.client.deleteServer(uuid, { force, delete_from_provider }),
+        ),
     );
 
     // =========================================================================

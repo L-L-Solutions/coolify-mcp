@@ -242,6 +242,9 @@ export interface CreateServerRequest {
   user?: string;
   private_key_uuid: string;
   is_build_server?: boolean;
+  server_role?: 'deployment' | 'build' | 'both';
+  proxy_type?: 'traefik' | 'caddy' | 'none';
+  ssh_host_key?: string;
   instant_validate?: boolean;
 }
 
@@ -253,6 +256,10 @@ export interface UpdateServerRequest {
   user?: string;
   private_key_uuid?: string;
   is_build_server?: boolean;
+  server_role?: 'deployment' | 'build' | 'both';
+  proxy_type?: 'traefik' | 'caddy' | 'none';
+  ssh_host_key?: string;
+  instant_validate?: boolean;
 }
 
 // =============================================================================
